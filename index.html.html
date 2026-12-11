@@ -1,0 +1,1590 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>廠商直播專案量化與甘特圖管理看板</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- 引入 Google Fonts: Noto Sans TC 與 Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'Noto Sans TC', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#eef2ff',
+                            100: '#e0e7ff',
+                            500: '#6366f1',
+                            600: '#4f46e5',
+                            700: '#4338ca',
+                            900: '#1e1b4b',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* 自訂滾動條與拖曳游標樣式 */
+        body {
+            font-family: 'Inter', 'Noto Sans TC', sans-serif;
+            background-color: #f8fafc;
+            color: #1e293b;
+        }
+        
+        /* 時間軸拖曳手勢 */
+        .timeline-viewport {
+            cursor: grab;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        .timeline-viewport.is-dragging {
+            cursor: grabbing !important;
+        }
+
+        /* 甘特圖橫條互動樣式 */
+        .gantt-bar {
+            transition: box-shadow 0.15s ease, filter 0.15s ease;
+            cursor: move;
+        }
+        .gantt-bar:hover {
+            filter: brightness(1.05);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+            z-index: 20;
+        }
+        .resize-handle {
+            cursor: ew-resize;
+            opacity: 0;
+            transition: opacity 0.15s;
+        }
+        .gantt-bar:hover .resize-handle {
+            opacity: 1;
+        }
+
+        /* 隱藏滾動條但保留功能（可選，這裡保留精緻細滾動條） */
+        .custom-scrollbar::-webkit-scrollbar {
+            height: 8px;
+            width: 8px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #f1f5f9;
+            border-radius: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* 列印專用樣式 */
+        @media print {
+            body { background: white !important; }
+            .no-print { display: none !important; }
+            .print-only { display: block !important; }
+            .card-shadow { box-shadow: none !important; border: 1px solid #e2e8f0 !important; }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- 頂部導覽列 -->
+    <header class="bg-slate-900 text-white shadow-md sticky top-0 z-40 no-print">
+        <div class="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="bg-indigo-600 p-2 rounded-xl shadow-inner">
+                    <i data-lucide="radio" class="w-6 h-6 text-white"></i>
+                </div>
+                <div>
+                    <h1 class="text-base sm:text-lg font-bold tracking-tight flex items-center gap-2">
+                        廠商直播專案量化與甘特圖看板
+                        <span class="hidden md:inline-block text-xs font-medium bg-indigo-500/20 text-indigo-300 border border-indigo-400/30 px-2 py-0.5 rounded-full">主管呈報版</span>
+                    </h1>
+                    <p class="text-xs text-slate-400 hidden sm:block">業績 GMV 追蹤 ・ 場次排程甘特圖 ・ 月報自動化彙整</p>
+                </div>
+            </div>
+
+            <!-- 右側控制項：月份篩選 & 資料操作 -->
+            <div class="flex items-center gap-2 sm:gap-3">
+                <div class="flex items-center bg-slate-800 rounded-xl p-1 border border-slate-700">
+                    <i data-lucide="calendar" class="w-4 h-4 text-indigo-400 ml-2"></i>
+                    <select id="monthFilter" class="bg-transparent text-sm text-white font-medium px-2 py-1 focus:outline-none cursor-pointer">
+                        <!-- 由 JS 動態生成月份選項 -->
+                    </select>
+                </div>
+
+                <button onclick="openTaskModal()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium px-3 sm:px-4 py-2 rounded-xl shadow transition flex items-center gap-1.5 cursor-pointer">
+                    <i data-lucide="plus" class="w-4 h-4"></i>
+                    <span class="hidden sm:inline">新增直播專案</span>
+                    <span class="sm:hidden">新增</span>
+                </button>
+
+                <!-- 更多操作下拉選單 -->
+                <div class="relative" id="moreMenuContainer">
+                    <button onclick="toggleMoreMenu()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 p-2 rounded-xl border border-slate-700 transition" title="資料備份與設定">
+                        <i data-lucide="settings" class="w-4 h-4"></i>
+                    </button>
+                    <div id="moreMenu" class="hidden absolute right-0 mt-2 w-48 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 text-slate-700 z-50 text-sm">
+                        <button onclick="exportJSON()" class="w-full px-4 py-2 text-left hover:bg-slate-50 flex items-center gap-2">
+                            <i data-lucide="download" class="w-4 h-4 text-indigo-600"></i> 匯出 JSON 備份
+                        </button>
+                        <label class="w-full px-4 py-2 text-left hover:bg-slate-50 flex items-center gap-2 cursor-pointer">
+                            <i data-lucide="upload" class="w-4 h-4 text-emerald-600"></i> 匯入 JSON 還原
+                            <input type="file" id="importFile" accept=".json" class="hidden" onchange="importJSON(event)">
+                        </label>
+                        <hr class="my-1 border-slate-100">
+                        <button onclick="confirmResetData()" class="w-full px-4 py-2 text-left hover:bg-rose-50 text-rose-600 flex items-center gap-2">
+                            <i data-lucide="rotate-ccw" class="w-4 h-4"></i> 重置預設範例資料
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主內容區 -->
+    <main class="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- 1. 頂部 KPI 量化儀表板 -->
+        <section aria-label="業績與場次量化指標">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <!-- KPI 1: 總預估業績 -->
+                <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80 card-shadow flex flex-col justify-between">
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">目標預估業績 (Target GMV)</p>
+                            <h2 id="kpiTargetGMV" class="text-2xl sm:text-3xl font-bold text-slate-800 mt-1">NT$ 0</h2>
+                        </div>
+                        <div class="p-2.5 bg-blue-50 text-blue-600 rounded-xl">
+                            <i data-lucide="target" class="w-5 h-5"></i>
+                        </div>
+                    </div>
+                    <div class="mt-4 flex items-center justify-between text-xs text-slate-500">
+                        <span id="kpiProjectCount">涵蓋 0 個廠商專案</span>
+                        <span class="text-blue-600 font-medium bg-blue-50 px-2 py-0.5 rounded-md">預算規劃基準</span>
+                    </div>
+                </div>
+
+                <!-- KPI 2: 實際達成業績 & 達成率 -->
+                <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80 card-shadow flex flex-col justify-between">
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">實際輸出業績 (Actual GMV)</p>
+                            <h2 id="kpiActualGMV" class="text-2xl sm:text-3xl font-bold text-indigo-600 mt-1">NT$ 0</h2>
+                        </div>
+                        <div class="p-2.5 bg-indigo-50 text-indigo-600 rounded-xl">
+                            <i data-lucide="trending-up" class="w-5 h-5"></i>
+                        </div>
+                    </div>
+                    <div class="mt-4">
+                        <div class="flex items-center justify-between text-xs mb-1.5">
+                            <span class="text-slate-500">業績目標達成率</span>
+                            <span id="kpiAchievementRate" class="font-bold text-indigo-600">0%</span>
+                        </div>
+                        <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                            <div id="kpiAchievementBar" class="bg-indigo-600 h-2 rounded-full transition-all duration-500" style="width: 0%"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- KPI 3: 場次呈報比例 -->
+                <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80 card-shadow flex flex-col justify-between">
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">直播場次執行進度</p>
+                            <div class="flex items-baseline gap-2 mt-1">
+                                <h2 id="kpiCompletedSessions" class="text-2xl sm:text-3xl font-bold text-emerald-600">0</h2>
+                                <span id="kpiTotalSessions" class="text-sm font-medium text-slate-400">/ 0 場</span>
+                            </div>
+                        </div>
+                        <div class="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl">
+                            <i data-lucide="video" class="w-5 h-5"></i>
+                        </div>
+                    </div>
+                    <div class="mt-4">
+                        <div class="flex items-center justify-between text-xs mb-1.5">
+                            <span class="text-slate-500">已完播結案場次佔比</span>
+                            <span id="kpiSessionRate" class="font-bold text-emerald-600">0%</span>
+                        </div>
+                        <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                            <div id="kpiSessionBar" class="bg-emerald-500 h-2 rounded-full transition-all duration-500" style="width: 0%"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- KPI 4: 平均單場產值 -->
+                <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200/80 card-shadow flex flex-col justify-between">
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">平均單場產值 (場均 GMV)</p>
+                            <h2 id="kpiAvgSessionGMV" class="text-2xl sm:text-3xl font-bold text-slate-800 mt-1">NT$ 0</h2>
+                        </div>
+                        <div class="p-2.5 bg-amber-50 text-amber-600 rounded-xl">
+                            <i data-lucide="award" class="w-5 h-5"></i>
+                        </div>
+                    </div>
+                    <div class="mt-4 flex items-center justify-between text-xs text-slate-500">
+                        <span>預估場均：<strong id="kpiEstAvgGMV" class="text-slate-700">NT$ 0</strong></span>
+                        <span id="kpiAvgDiffBadge" class="px-2 py-0.5 rounded-md font-medium bg-slate-100 text-slate-600">--</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2. 互動式甘特圖 (Gantt Chart) -->
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden card-shadow">
+            <!-- 甘特圖工具列 -->
+            <div class="p-4 sm:px-6 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70">
+                <div class="flex items-center gap-3">
+                    <h2 class="text-base sm:text-lg font-bold text-slate-800 flex items-center gap-2">
+                        <i data-lucide="gantt-chart" class="w-5 h-5 text-indigo-600"></i>
+                        直播專案排程甘特圖
+                    </h2>
+                    <span class="hidden md:inline-flex items-center gap-1.5 text-xs text-slate-500 bg-white px-2.5 py-1 rounded-lg border border-slate-200">
+                        <i data-lucide="hand" class="w-3.5 h-3.5 text-indigo-500"></i>
+                        按住時間軸可左右拖曳平移・拖拉色塊可調整排期
+                    </span>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2 sm:gap-3 no-print">
+                    <!-- 狀態圖例 -->
+                    <div class="hidden xl:flex items-center gap-3 text-xs text-slate-600 mr-2">
+                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>籌備洽談中</span>
+                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-indigo-600"></span>排期確定/執行</span>
+                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>S級爆款重點</span>
+                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>已完播結案</span>
+                    </div>
+
+                    <!-- 回到今日按鈕 -->
+                    <button onclick="scrollToToday()" class="text-xs font-medium bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 px-3 py-1.5 rounded-xl transition flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>
+                        定位今日
+                    </button>
+
+                    <!-- 日檢視 / 週檢視 切換 -->
+                    <div class="inline-flex rounded-xl bg-slate-200/80 p-1 text-xs font-medium">
+                        <button id="btnViewDay" onclick="setZoomMode('day')" class="px-3 py-1 rounded-lg bg-white text-indigo-700 shadow-sm transition">日檢視</button>
+                        <button id="btnViewWeek" onclick="setZoomMode('week')" class="px-3 py-1 rounded-lg text-slate-600 hover:text-slate-900 transition">週檢視</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 甘特圖主體容器：左側固定任務表 + 右側可拖曳時間軸 -->
+            <div class="flex flex-col lg:flex-row relative" id="ganttWrapper">
+                
+                <!-- 左側：廠商任務列表 -->
+                <div class="w-full lg:w-[440px] xl:w-[480px] shrink-0 border-b lg:border-b-0 lg:border-r border-slate-200 bg-white z-10">
+                    <!-- 左側表頭 -->
+                    <div class="h-14 px-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                        <div class="w-5/12">廠商 / 直播主題</div>
+                        <div class="w-3/12 text-right">場次 / 狀態</div>
+                        <div class="w-4/12 text-right pr-6">實際 / 預估業績</div>
+                    </div>
+                    <!-- 左側任務列清單 -->
+                    <div id="ganttTaskList" class="divide-y divide-slate-100 max-h-[540px] overflow-y-auto custom-scrollbar">
+                        <!-- 由 JS 渲染 -->
+                    </div>
+                </div>
+
+                <!-- 右側：可滑鼠拖曳平移的時間軸網格 -->
+                <div id="timelineViewport" class="flex-1 overflow-x-auto overflow-y-hidden timeline-viewport relative bg-slate-50/30 custom-scrollbar">
+                    <div id="timelineCanvas" class="relative min-h-[200px]">
+                        <!-- 時間軸日期刻度表頭 -->
+                        <div id="timelineHeader" class="h-14 bg-slate-50 border-b border-slate-200 flex sticky top-0 z-10"></div>
+                        
+                        <!-- 網格線與今日紅線容器 -->
+                        <div id="timelineGrid" class="relative">
+                            <!-- 垂直網格背景與今日線 -->
+                            <div id="timelineGridLines" class="absolute inset-0 pointer-events-none flex"></div>
+                            <div id="todayLine" class="absolute top-0 bottom-0 w-0.5 bg-rose-500 z-10 pointer-events-none hidden">
+                                <span class="bg-rose-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-b-md absolute -left-4 top-0 shadow">今日</span>
+                            </div>
+                            
+                            <!-- 甘特圖任務橫條列 -->
+                            <div id="ganttBarsContainer" class="relative divide-y divide-slate-100/80">
+                                <!-- 由 JS 渲染 -->
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 底部提示列 -->
+            <div class="px-4 py-2.5 bg-slate-50 border-t border-slate-200 text-xs text-slate-500 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-4">
+                    <span>💡 操作提示：點擊任務列可編輯詳細業績與場次；在右側時間軸按住滑鼠左鍵拖曳可平移日期。</span>
+                </div>
+                <div id="timelineRangeLabel" class="font-medium text-slate-600"></div>
+            </div>
+        </section>
+
+        <!-- 3. 主管月報重點整理模組 (Executive Monthly Report) -->
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden card-shadow" id="monthlyReportSection">
+            <div class="p-5 sm:px-6 border-b border-slate-200 bg-gradient-to-r from-slate-900 to-indigo-950 text-white flex flex-wrap items-center justify-between gap-4">
+                <div class="flex items-center gap-3">
+                    <div class="p-2 bg-indigo-500/20 rounded-xl border border-indigo-400/30">
+                        <i data-lucide="file-bar-chart-2" class="w-6 h-6 text-indigo-300"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-lg font-bold flex items-center gap-2">
+                            主管月報重點整理
+                            <span id="reportPeriodBadge" class="text-xs font-medium bg-white/15 text-indigo-200 px-2.5 py-0.5 rounded-full">全部期間</span>
+                        </h2>
+                        <p class="text-xs text-slate-300 mt-0.5">自動彙整量化輸出數據，結合質化復盤，一鍵產出向主管呈報之摘要</p>
+                    </div>
+                </div>
+
+                <!-- 月報操作按鈕 -->
+                <div class="flex flex-wrap items-center gap-2 no-print">
+                    <button onclick="autoGenerateReportDraft()" class="bg-indigo-500 hover:bg-indigo-400 text-white text-xs sm:text-sm font-medium px-3.5 py-2 rounded-xl transition flex items-center gap-1.5 shadow-sm">
+                        <i data-lucide="sparkles" class="w-4 h-4"></i>
+                        一鍵自動生成分析草稿
+                    </button>
+                    <button onclick="copyReportToClipboard()" class="bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs sm:text-sm font-medium px-3.5 py-2 rounded-xl transition flex items-center gap-1.5">
+                        <i data-lucide="copy" class="w-4 h-4"></i>
+                        複製月報純文字
+                    </button>
+                    <button onclick="window.print()" class="bg-white text-slate-900 hover:bg-slate-100 text-xs sm:text-sm font-medium px-3.5 py-2 rounded-xl transition flex items-center gap-1.5 shadow-sm">
+                        <i data-lucide="printer" class="w-4 h-4"></i>
+                        列印 / 匯出 PDF
+                    </button>
+                </div>
+            </div>
+
+            <div class="p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <!-- 左欄 (5欄)：自動量化排行與預警清單 -->
+                <div class="lg:col-span-5 space-y-5">
+                    <!-- TOP 3 業績貢獻廠商 -->
+                    <div class="bg-slate-50 rounded-xl p-4 border border-slate-200/80">
+                        <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2 mb-3">
+                            <i data-lucide="trophy" class="w-4 h-4 text-amber-500"></i>
+                            業績輸出貢獻 TOP 3 廠商專案
+                        </h3>
+                        <div id="topVendorsList" class="space-y-2.5">
+                            <!-- 由 JS 動態生成 -->
+                        </div>
+                    </div>
+
+                    <!-- 需關注 / 落後或待推進專案 -->
+                    <div class="bg-rose-50/50 rounded-xl p-4 border border-rose-200/80">
+                        <h3 class="text-sm font-bold text-rose-900 flex items-center gap-2 mb-3">
+                            <i data-lucide="alert-triangle" class="w-4 h-4 text-rose-600"></i>
+                            重點關注與風險預警專案
+                        </h3>
+                        <div id="attentionVendorsList" class="space-y-2 text-xs">
+                            <!-- 由 JS 動態生成 -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 右欄 (7欄)：可編輯之主管報告質化重點 -->
+                <div class="lg:col-span-7 space-y-4">
+                    <div>
+                        <label class="block text-sm font-bold text-slate-800 mb-1.5 flex items-center justify-between">
+                            <span class="flex items-center gap-1.5">
+                                <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                                一、本月業績亮點與關鍵突破
+                            </span>
+                            <span class="text-xs font-normal text-slate-400">可自由編輯，自動儲存</span>
+                        </label>
+                        <textarea id="reportHighlights" rows="3" onchange="saveReportNotes()" placeholder="輸入本月破紀錄場次、高轉換選品策略或大廠合作進展..." class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-700 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none transition"></textarea>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-bold text-slate-800 mb-1.5 flex items-center gap-1.5">
+                            <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+                            二、異常檢討與執行瓶頸分析
+                        </label>
+                        <textarea id="reportRisks" rows="3" onchange="saveReportNotes()" placeholder="說明未達標場次原因（如流量成本上升、備貨延遲、廠商檔期調整）..." class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-700 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none transition"></textarea>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-bold text-slate-800 mb-1.5 flex items-center gap-1.5">
+                            <span class="w-2 h-2 rounded-full bg-indigo-600"></span>
+                            三、下階段行動計畫與資源需求 (Next Steps)
+                        </label>
+                        <textarea id="reportNextSteps" rows="3" onchange="saveReportNotes()" placeholder="列出下月重點招商目標、排期優化方向或需主管協助協調事項..." class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-700 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none transition"></textarea>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- 新增 / 編輯 直播專案 Modal -->
+    <div id="taskModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs hidden items-center justify-center p-4 z-50 no-print">
+        <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden animate-fadeIn">
+            <div class="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                <h3 id="modalTitle" class="text-base font-bold text-slate-800">新增廠商直播專案</h3>
+                <button onclick="closeTaskModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            
+            <form id="taskForm" onsubmit="handleSaveTask(event)" class="p-6 space-y-4 text-sm">
+                <input type="hidden" id="taskId">
+                
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block font-medium text-slate-700 mb-1">廠商 / 品牌名稱 *</label>
+                        <input type="text" id="taskVendor" required placeholder="例如：資生堂集團" class="w-full rounded-xl border border-slate-300 px-3 py-2 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none">
+                    </div>
+                    <div>
+                        <label class="block font-medium text-slate-700 mb-1">負責窗口 (PM) *</label>
+                        <input type="text" id="taskOwner" required placeholder="例如：林佳穎" class="w-full rounded-xl border border-slate-300 px-3 py-2 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block font-medium text-slate-700 mb-1">直播專案主題 / 階段說明 *</label>
+                    <input type="text" id="taskTopic" required placeholder="例如：年終盛典美妝專場（含預熱+直播+復盤）" class="w-full rounded-xl border border-slate-300 px-3 py-2 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none">
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block font-medium text-slate-700 mb-1">排程開始日期 *</label>
+                        <input type="date" id="taskStartDate" required class="w-full rounded-xl border border-slate-300 px-3 py-2 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none">
+                    </div>
+                    <div>
+                        <label class="block font-medium text-slate-700 mb-1">排程結束日期 *</label>
+                        <input type="date" id="taskEndDate" required class="w-full rounded-xl border border-slate-300 px-3 py-2 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block font-medium text-slate-700 mb-1">規劃總場次 *</label>
+                        <input type="number" id="taskTotalSessions" min="1" value="1" required class="w-full rounded-xl border border-slate-300 px-3 py-2 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none">
+                    </div>
+                    <div>
+                        <label class="block font-medium text-slate-700 mb-1">已完成場次 *</label>
+                        <input type="number" id="taskCompletedSessions" min="0" value="0" required class="w-full rounded-xl border border-slate-300 px-3 py-2 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block font-medium text-slate-700 mb-1">預估目標業績 (NT$) *</label>
+                        <input type="number" id="taskTargetGMV" min="0" step="1000" required placeholder="500000" class="w-full rounded-xl border border-slate-300 px-3 py-2 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none">
+                    </div>
+                    <div>
+                        <label class="block font-medium text-slate-700 mb-1">實際輸出業績 (NT$) *</label>
+                        <input type="number" id="taskActualGMV" min="0" step="1000" required placeholder="0" class="w-full rounded-xl border border-slate-300 px-3 py-2 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block font-medium text-slate-700 mb-1">專案狀態標籤</label>
+                    <select id="taskStatus" class="w-full rounded-xl border border-slate-300 px-3 py-2 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none">
+                        <option value="prep">🟡 籌備洽談中</option>
+                        <option value="scheduled">🔵 排期確定 / 執行中</option>
+                        <option value="hot">🔴 S級爆款重點專案</option>
+                        <option value="completed">🟢 已完播結案</option>
+                    </select>
+                </div>
+
+                <div class="pt-3 border-t border-slate-100 flex items-center justify-between">
+                    <button type="button" id="btnDeleteTask" onclick="deleteCurrentTask()" class="hidden text-rose-600 hover:bg-rose-50 px-3 py-2 rounded-xl font-medium transition flex items-center gap-1">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i> 刪除此專案
+                    </button>
+                    <div class="flex items-center gap-2 ml-auto">
+                        <button type="button" onclick="closeTaskModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 font-medium transition">取消</button>
+                        <button type="submit" class="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-medium shadow transition">儲存專案</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 自訂確認對話框 (取代原生 confirm) -->
+    <div id="confirmModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs hidden items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <div class="flex items-center gap-3 text-rose-600">
+                <div class="p-2 bg-rose-100 rounded-xl">
+                    <i data-lucide="alert-circle" class="w-6 h-6"></i>
+                </div>
+                <h3 id="confirmTitle" class="text-base font-bold text-slate-900">確認操作</h3>
+            </div>
+            <p id="confirmMessage" class="text-sm text-slate-600 leading-relaxed"></p>
+            <div class="flex justify-end gap-2 pt-2">
+                <button onclick="closeConfirmModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm font-medium hover:bg-slate-50">取消</button>
+                <button id="confirmActionBtn" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-medium shadow">確認執行</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 懸浮 Tooltip (甘特圖細節顯示) -->
+    <div id="ganttTooltip" class="fixed pointer-events-none hidden z-50 bg-slate-900/95 text-white text-xs rounded-xl p-3.5 shadow-xl border border-slate-700 max-w-xs space-y-1.5 backdrop-blur-xs">
+        <div class="font-bold text-sm text-indigo-300" id="ttVendor"></div>
+        <div class="text-slate-300" id="ttTopic"></div>
+        <div class="border-t border-slate-700/80 my-1.5 pt-1.5 grid grid-cols-2 gap-x-3 gap-y-1">
+            <span class="text-slate-400">排程區間：</span><span id="ttDates" class="text-right font-medium"></span>
+            <span class="text-slate-400">執行場次：</span><span id="ttSessions" class="text-right font-medium"></span>
+            <span class="text-slate-400">預估目標：</span><span id="ttTarget" class="text-right font-medium"></span>
+            <span class="text-slate-400">實際輸出：</span><span id="ttActual" class="text-right font-bold text-emerald-400"></span>
+        </div>
+    </div>
+
+    <!-- Toast 通知訊息 -->
+    <div id="toast" class="fixed bottom-5 right-5 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-lg border border-slate-700 text-sm font-medium flex items-center gap-2.5 transform translate-y-20 opacity-0 transition-all duration-300 z-50">
+        <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i>
+        <span id="toastMsg">操作成功</span>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * 廠商直播專案量化與甘特圖管理看板 - 核心邏輯
+         * ============================================================================
+         */
+
+        const STORAGE_KEY_TASKS = 'vendor_livestream_tasks_v1';
+        const STORAGE_KEY_NOTES = 'vendor_livestream_report_notes_v1';
+
+        // 狀態設定對應表
+        const STATUS_CONFIG = {
+            prep: { label: '籌備洽談中', bg: 'bg-amber-500', badge: 'bg-amber-100 text-amber-800 border-amber-200', dot: 'bg-amber-500' },
+            scheduled: { label: '排期確定', bg: 'bg-indigo-600', badge: 'bg-indigo-100 text-indigo-800 border-indigo-200', dot: 'bg-indigo-600' },
+            hot: { label: 'S級爆款重點', bg: 'bg-rose-500', badge: 'bg-rose-100 text-rose-800 border-rose-200', dot: 'bg-rose-500' },
+            completed: { label: '已完播結案', bg: 'bg-emerald-500', badge: 'bg-emerald-100 text-emerald-800 border-emerald-200', dot: 'bg-emerald-500' }
+        };
+
+        // 全域狀態
+        let tasks = [];
+        let reportNotes = { highlights: '', risks: '', nextSteps: '' };
+        let selectedMonth = 'ALL'; // 'ALL' 或 'YYYY-MM'
+        let zoomMode = 'day'; // 'day' (每日寬度 44px) 或 'week' (每日寬度 22px)
+        let timelineStartDate = null;
+        let timelineTotalDays = 60;
+
+        // 動態生成貼近當前日期的預設範例資料
+        function getDefaultSampleTasks() {
+            const today = new Date();
+            const y = today.getFullYear();
+            const m = today.getMonth(); // 0-indexed
+
+            const fmt = (year, month, day) => {
+                const d = new Date(year, month, day);
+                return d.toISOString().split('T')[0];
+            };
+
+            return [
+                {
+                    id: 't1',
+                    vendor: '雅詩蘭黛美妝集團',
+                    topic: '雙12年終盛典・小棕瓶獨家組合專場',
+                    owner: '林佳穎',
+                    startDate: fmt(y, m, 2),
+                    endDate: fmt(y, m, 11),
+                    totalSessions: 4,
+                    completedSessions: 4,
+                    targetGMV: 1800000,
+                    actualGMV: 2150000,
+                    status: 'completed'
+                },
+                {
+                    id: 't2',
+                    vendor: 'Dyson 戴森家電',
+                    topic: '旗艦吸塵器與吹風機年終首播',
+                    owner: '陳冠宇',
+                    startDate: fmt(y, m, 6),
+                    endDate: fmt(y, m, 16),
+                    totalSessions: 3,
+                    completedSessions: 2,
+                    targetGMV: 2500000,
+                    actualGMV: 1920000,
+                    status: 'hot'
+                },
+                {
+                    id: 't3',
+                    vendor: '大研生醫保健',
+                    topic: '高濃度魚油 KOL 聯合帶貨週',
+                    owner: '張雅婷',
+                    startDate: fmt(y, m, 10),
+                    endDate: fmt(y, m, 20),
+                    totalSessions: 5,
+                    completedSessions: 3,
+                    targetGMV: 1200000,
+                    actualGMV: 840000,
+                    status: 'scheduled'
+                },
+                {
+                    id: 't4',
+                    vendor: '小米台灣 3C 生態鏈',
+                    topic: '智慧家居新品開箱與限時秒殺',
+                    owner: '陳冠宇',
+                    startDate: fmt(y, m, 14),
+                    endDate: fmt(y, m, 24),
+                    totalSessions: 3,
+                    completedSessions: 0,
+                    targetGMV: 1500000,
+                    actualGMV: 0,
+                    status: 'scheduled'
+                },
+                {
+                    id: 't5',
+                    vendor: 'LANEIGE 蘭芝',
+                    topic: '晚安面膜冬季保濕限定直播',
+                    owner: '林佳穎',
+                    startDate: fmt(y, m, 18),
+                    endDate: fmt(y, m, 28),
+                    totalSessions: 2,
+                    completedSessions: 0,
+                    targetGMV: 850000,
+                    actualGMV: 0,
+                    status: 'prep'
+                },
+                {
+                    id: 't6',
+                    vendor: '老協珍食品',
+                    topic: '早鳥年菜與熬雞精禮盒預購首發',
+                    owner: '王柏翰',
+                    startDate: fmt(y, m, 22),
+                    endDate: fmt(y, m + 1, 5),
+                    totalSessions: 4,
+                    completedSessions: 0,
+                    targetGMV: 1600000,
+                    actualGMV: 0,
+                    status: 'hot'
+                },
+                {
+                    id: 't7',
+                    vendor: 'NIKE 運動生活館',
+                    topic: '跨年路跑裝備與限量鞋款抽籤直播',
+                    owner: '王柏翰',
+                    startDate: fmt(y, m, 26),
+                    endDate: fmt(y, m + 1, 8),
+                    totalSessions: 2,
+                    completedSessions: 0,
+                    targetGMV: 1100000,
+                    actualGMV: 0,
+                    status: 'prep'
+                }
+            ];
+        }
+
+        // 初始化應用程式
+        function initApp() {
+            loadDataFromStorage();
+            populateMonthFilter();
+            renderAll();
+            setupTimelineDragToScroll();
+            
+            // 首次載入自動捲動至今日附近
+            setTimeout(() => scrollToToday(false), 150);
+
+            // 點擊外部關閉更多選單
+            document.addEventListener('click', (e) => {
+                const container = document.getElementById('moreMenuContainer');
+                const menu = document.getElementById('moreMenu');
+                if (container && !container.contains(e.target)) {
+                    menu.classList.add('hidden');
+                }
+            });
+
+            lucide.createIcons();
+        }
+
+        // 讀取 LocalStorage
+        function loadDataFromStorage() {
+            try {
+                const savedTasks = localStorage.getItem(STORAGE_KEY_TASKS);
+                if (savedTasks) {
+                    tasks = JSON.parse(savedTasks);
+                } else {
+                    tasks = getDefaultSampleTasks();
+                    saveTasksToStorage();
+                }
+
+                const savedNotes = localStorage.getItem(STORAGE_KEY_NOTES);
+                if (savedNotes) {
+                    reportNotes = JSON.parse(savedNotes);
+                } else {
+                    reportNotes = {
+                        highlights: '1. 美妝類表現強勁：「雅詩蘭黛美妝集團」雙12專場超額達成目標（達成率 119.4%），單場均產突破 53 萬。\n2. 3C 家電高客單帶動明顯：Dyson 首兩場直播即創造 192 萬 GMV，預計全檔期可超越 260 萬。',
+                        risks: '1. 保健類轉換節奏略緩：大研生醫目前完成 3/5 場，達成率 70%，需優化後半段優惠組合與直播間導流腳本。\n2. 跨月年菜與運動品牌尚在樣品確認階段，需盯緊廠商備貨進度。',
+                        nextSteps: '1. 針對未開播之「小米 3C」與「老協珍」提前 5 天啟動社群預熱與預約領券。\n2. 盤點下月 S 級大廠排期，爭取品牌獨家首發機制以拉高整體場均產值。'
+                    };
+                    localStorage.setItem(STORAGE_KEY_NOTES, JSON.stringify(reportNotes));
+                }
+
+                document.getElementById('reportHighlights').value = reportNotes.highlights || '';
+                document.getElementById('reportRisks').value = reportNotes.risks || '';
+                document.getElementById('reportNextSteps').value = reportNotes.nextSteps || '';
+            } catch (err) {
+                console.error('讀取資料失敗:', err);
+                tasks = getDefaultSampleTasks();
+            }
+        }
+
+        function saveTasksToStorage() {
+            localStorage.setItem(STORAGE_KEY_TASKS, JSON.stringify(tasks));
+        }
+
+        function saveReportNotes() {
+            reportNotes = {
+                highlights: document.getElementById('reportHighlights').value,
+                risks: document.getElementById('reportRisks').value,
+                nextSteps: document.getElementById('reportNextSteps').value
+            };
+            localStorage.setItem(STORAGE_KEY_NOTES, JSON.stringify(reportNotes));
+        }
+
+        // 填充月份篩選下拉選單
+        function populateMonthFilter() {
+            const select = document.getElementById('monthFilter');
+            const monthsSet = new Set();
+            
+            const today = new Date();
+            monthsSet.add(`${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`);
+
+            tasks.forEach(t => {
+                if (t.startDate) monthsSet.add(t.startDate.slice(0, 7));
+                if (t.endDate) monthsSet.add(t.endDate.slice(0, 7));
+            });
+
+            const sortedMonths = Array.from(monthsSet).sort();
+            
+            let html = `<option value="ALL" class="text-slate-900">全部排程月份</option>`;
+            sortedMonths.forEach(m => {
+                const [year, month] = m.split('-');
+                html += `<option value="${m}" class="text-slate-900">${year} 年 ${parseInt(month)} 月</option>`;
+            });
+
+            select.innerHTML = html;
+            select.value = selectedMonth;
+
+            select.onchange = (e) => {
+                selectedMonth = e.target.value;
+                renderAll();
+            };
+        }
+
+        // 取得當前篩選後的任務清單
+        function getFilteredTasks() {
+            if (selectedMonth === 'ALL') return tasks;
+            return tasks.filter(t => {
+                const startM = t.startDate.slice(0, 7);
+                const endM = t.endDate.slice(0, 7);
+                return startM <= selectedMonth && endM >= selectedMonth;
+            });
+        }
+
+        // 統一重新渲染所有區塊
+        function renderAll() {
+            const filtered = getFilteredTasks();
+            updateKPIs(filtered);
+            renderGanttChart(filtered);
+            updateMonthlyReport(filtered);
+            lucide.createIcons();
+        }
+
+        // 格式化台幣金額
+        function formatCurrency(num) {
+            return 'NT$ ' + Math.round(num).toLocaleString('zh-TW');
+        }
+
+        // 1. 更新頂部 KPI 儀表板
+        function updateKPIs(filteredTasks) {
+            const totalTarget = filteredTasks.reduce((sum, t) => sum + Number(t.targetGMV || 0), 0);
+            const totalActual = filteredTasks.reduce((sum, t) => sum + Number(t.actualGMV || 0), 0);
+            const totalSessions = filteredTasks.reduce((sum, t) => sum + Number(t.totalSessions || 0), 0);
+            const completedSessions = filteredTasks.reduce((sum, t) => sum + Number(t.completedSessions || 0), 0);
+
+            const achievementRate = totalTarget > 0 ? ((totalActual / totalTarget) * 100).toFixed(1) : 0;
+            const sessionRate = totalSessions > 0 ? ((completedSessions / totalSessions) * 100).toFixed(1) : 0;
+
+            // 場均 GMV 計算 (以已完成場次計算實際場均；若尚無已完成場次則顯示 0)
+            const actualAvgGMV = completedSessions > 0 ? (totalActual / completedSessions) : 0;
+            const estAvgGMV = totalSessions > 0 ? (totalTarget / totalSessions) : 0;
+
+            document.getElementById('kpiTargetGMV').textContent = formatCurrency(totalTarget);
+            document.getElementById('kpiProjectCount').textContent = `涵蓋 ${filteredTasks.length} 個廠商專案`;
+
+            document.getElementById('kpiActualGMV').textContent = formatCurrency(totalActual);
+            document.getElementById('kpiAchievementRate').textContent = `${achievementRate}%`;
+            document.getElementById('kpiAchievementBar').style.width = `${Math.min(achievementRate, 100)}%`;
+
+            document.getElementById('kpiCompletedSessions').textContent = completedSessions;
+            document.getElementById('kpiTotalSessions').textContent = `/ ${totalSessions} 場`;
+            document.getElementById('kpiSessionRate').textContent = `${sessionRate}%`;
+            document.getElementById('kpiSessionBar').style.width = `${Math.min(sessionRate, 100)}%`;
+
+            document.getElementById('kpiAvgSessionGMV').textContent = formatCurrency(actualAvgGMV);
+            document.getElementById('kpiEstAvgGMV').textContent = formatCurrency(estAvgGMV);
+
+            const diffBadge = document.getElementById('kpiAvgDiffBadge');
+            if (completedSessions === 0) {
+                diffBadge.textContent = '尚無完播場次';
+                diffBadge.className = 'px-2 py-0.5 rounded-md font-medium bg-slate-100 text-slate-500';
+            } else if (actualAvgGMV >= estAvgGMV) {
+                const pct = estAvgGMV > 0 ? (((actualAvgGMV - estAvgGMV) / estAvgGMV) * 100).toFixed(0) : 0;
+                diffBadge.textContent = `優於預估 +${pct}%`;
+                diffBadge.className = 'px-2 py-0.5 rounded-md font-medium bg-emerald-50 text-emerald-700';
+            } else {
+                const pct = estAvgGMV > 0 ? (((estAvgGMV - actualAvgGMV) / estAvgGMV) * 100).toFixed(0) : 0;
+                diffBadge.textContent = `低於預估 -${pct}%`;
+                diffBadge.className = 'px-2 py-0.5 rounded-md font-medium bg-amber-50 text-amber-700';
+            }
+        }
+
+        // 2. 渲染甘特圖 (左側清單 + 右側時間軸)
+        function renderGanttChart(filteredTasks) {
+            const dayWidth = zoomMode === 'day' ? 46 : 24;
+            
+            // 計算時間軸起訖範圍 (確保包含所有任務並前後留白 10 天)
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+
+            let minDate = new Date(today);
+            minDate.setDate(minDate.getDate() - 12);
+            let maxDate = new Date(today);
+            maxDate.setDate(maxDate.getDate() + 32);
+
+            filteredTasks.forEach(t => {
+                const s = parseDateLocal(t.startDate);
+                const e = parseDateLocal(t.endDate);
+                if (s < minDate) {
+                    minDate = new Date(s);
+                    minDate.setDate(minDate.getDate() - 5);
+                }
+                if (e > maxDate) {
+                    maxDate = new Date(e);
+                    maxDate.setDate(maxDate.getDate() + 7);
+                }
+            });
+
+            timelineStartDate = minDate;
+            timelineTotalDays = Math.ceil((maxDate - minDate) / (1000 * 60 * 60 * 24)) + 1;
+            const totalCanvasWidth = timelineTotalDays * dayWidth;
+
+            document.getElementById('timelineRangeLabel').textContent = 
+                `時間軸範圍：${formatDateYMD(minDate)} 至 ${formatDateYMD(maxDate)} (共 ${timelineTotalDays} 天)`;
+
+            const canvas = document.getElementById('timelineCanvas');
+            canvas.style.width = `${totalCanvasWidth}px`;
+
+            // 渲染時間軸日期表頭 & 背景垂直格線
+            const headerEl = document.getElementById('timelineHeader');
+            const gridLinesEl = document.getElementById('timelineGridLines');
+            let headerHTML = '';
+            let gridHTML = '';
+
+            const weekDays = ['日', '一', '二', '三', '四', '五', '六'];
+
+            for (let i = 0; i < timelineTotalDays; i++) {
+                const cur = new Date(minDate);
+                cur.setDate(minDate.getDate() + i);
+                const isWeekend = cur.getDay() === 0 || cur.getDay() === 6;
+                const isToday = cur.getTime() === today.getTime();
+                const isFirstOfMonth = cur.getDate() === 1;
+
+                const monthBadge = (isFirstOfMonth || i === 0) 
+                    ? `<span class="text-[10px] font-bold text-indigo-600 block leading-none mb-0.5">${cur.getMonth() + 1}月</span>` 
+                    : `<span class="text-[10px] text-transparent block leading-none mb-0.5">.</span>`;
+
+                headerHTML += `
+                    <div style="width:${dayWidth}px" class="shrink-0 border-r border-slate-200/80 flex flex-col items-center justify-center text-center select-none ${isToday ? 'bg-rose-50/80' : isWeekend ? 'bg-slate-100/70' : ''}">
+                        ${monthBadge}
+                        <span class="text-xs font-bold ${isToday ? 'text-rose-600' : 'text-slate-700'}">${cur.getDate()}</span>
+                        ${zoomMode === 'day' ? `<span class="text-[10px] ${isWeekend ? 'text-rose-400 font-medium' : 'text-slate-400'}">${weekDays[cur.getDay()]}</span>` : ''}
+                    </div>
+                `;
+
+                gridHTML += `
+                    <div style="width:${dayWidth}px" class="shrink-0 h-full border-r border-slate-100 ${isWeekend ? 'bg-slate-100/40' : ''}"></div>
+                `;
+            }
+
+            headerEl.innerHTML = headerHTML;
+            gridLinesEl.innerHTML = gridHTML;
+
+            // 設定今日紅線位置
+            const todayOffsetDays = Math.floor((today - minDate) / (1000 * 60 * 60 * 24));
+            const todayLineEl = document.getElementById('todayLine');
+            if (todayOffsetDays >= 0 && todayOffsetDays < timelineTotalDays) {
+                todayLineEl.style.left = `${todayOffsetDays * dayWidth + (dayWidth / 2)}px`;
+                todayLineEl.classList.remove('hidden');
+            } else {
+                todayLineEl.classList.add('hidden');
+            }
+
+            // 渲染左側任務列表 & 右側甘特圖橫條
+            const taskListEl = document.getElementById('ganttTaskList');
+            const barsContainerEl = document.getElementById('ganttBarsContainer');
+
+            if (filteredTasks.length === 0) {
+                taskListEl.innerHTML = `
+                    <div class="p-8 text-center text-slate-400 text-sm">
+                        此篩選條件下尚無直播專案，請點擊右上角「新增直播專案」。
+                    </div>`;
+                barsContainerEl.innerHTML = `<div class="h-32"></div>`;
+                return;
+            }
+
+            let listHTML = '';
+            let barsHTML = '';
+
+            // 依開始日期排序
+            const sortedTasks = [...filteredTasks].sort((a, b) => a.startDate.localeCompare(b.startDate));
+
+            sortedTasks.forEach(task => {
+                const st = STATUS_CONFIG[task.status] || STATUS_CONFIG.scheduled;
+                const sDate = parseDateLocal(task.startDate);
+                const eDate = parseDateLocal(task.endDate);
+                
+                const startOffset = Math.max(0, Math.floor((sDate - minDate) / (1000 * 60 * 60 * 24)));
+                const durationDays = Math.max(1, Math.floor((eDate - sDate) / (1000 * 60 * 60 * 24)) + 1);
+
+                const barLeft = startOffset * dayWidth + 3;
+                const barWidth = Math.max(dayWidth - 6, durationDays * dayWidth - 6);
+
+                const rate = task.targetGMV > 0 ? Math.round((task.actualGMV / task.targetGMV) * 100) : 0;
+
+                // 左側資料列 (固定高度 h-16 以與右側對齊)
+                listHTML += `
+                    <div onclick="openTaskModal('${task.id}')" class="h-16 px-4 flex items-center justify-between hover:bg-indigo-50/50 cursor-pointer transition group">
+                        <div class="w-5/12 pr-2 min-w-0">
+                            <div class="font-bold text-sm text-slate-800 truncate group-hover:text-indigo-600 transition">${escapeHTML(task.vendor)}</div>
+                            <div class="text-xs text-slate-500 truncate">${escapeHTML(task.topic)}</div>
+                        </div>
+                        <div class="w-3/12 text-right flex flex-col items-end gap-1">
+                            <span class="text-[11px] font-medium px-2 py-0.5 rounded-full border ${st.badge}">${st.label}</span>
+                            <span class="text-[11px] text-slate-500">${task.completedSessions}/${task.totalSessions} 場 ・ ${escapeHTML(task.owner)}</span>
+                        </div>
+                        <div class="w-4/12 text-right pl-2">
+                            <div class="text-xs font-bold ${task.actualGMV > 0 ? 'text-indigo-600' : 'text-slate-400'}">
+                                ${task.actualGMV > 0 ? formatCurrency(task.actualGMV) : '尚未開播'}
+                            </div>
+                            <div class="text-[11px] text-slate-400">
+                                目標 ${(task.targetGMV / 10000).toFixed(0)}萬 (${rate}%)
+                            </div>
+                        </div>
+                    </div>
+                `;
+
+                // 右側甘特圖橫條列 (同為 h-16)
+                barsHTML += `
+                    <div class="h-16 relative flex items-center">
+                        <div data-task-id="${task.id}"
+                             style="left: ${barLeft}px; width: ${barWidth}px;"
+                             onmouseenter="showGanttTooltip(event, '${task.id}')"
+                             onmouseleave="hideGanttTooltip()"
+                             class="gantt-bar absolute h-9 rounded-xl ${st.bg} text-white px-3 flex items-center justify-between shadow-sm select-none group">
+                            
+                            <!-- 左側調整天數手柄 -->
+                            <div data-resize="left" class="resize-handle absolute left-0 top-0 bottom-0 w-2.5 bg-black/20 rounded-l-xl flex items-center justify-center">
+                                <div class="w-0.5 h-3 bg-white/80 rounded"></div>
+                            </div>
+
+                            <div class="truncate text-xs font-semibold flex items-center gap-1.5 pointer-events-none">
+                                <span>${escapeHTML(task.vendor)}</span>
+                                <span class="opacity-85 font-normal">(${task.completedSessions}/${task.totalSessions}場)</span>
+                            </div>
+
+                            ${barWidth > 130 ? `<span class="text-[11px] bg-black/20 px-1.5 py-0.5 rounded-md font-medium shrink-0 pointer-events-none">${(task.targetGMV / 10000).toFixed(0)}萬</span>` : ''}
+
+                            <!-- 右側調整天數手柄 -->
+                            <div data-resize="right" class="resize-handle absolute right-0 top-0 bottom-0 w-2.5 bg-black/20 rounded-r-xl flex items-center justify-center">
+                                <div class="w-0.5 h-3 bg-white/80 rounded"></div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            });
+
+            taskListEl.innerHTML = listHTML;
+            barsContainerEl.innerHTML = barsHTML;
+
+            // 綁定甘特圖橫條拖拉與調整天數事件
+            bindGanttBarInteractions(dayWidth);
+        }
+
+        // 切換日檢視 / 週檢視
+        function setZoomMode(mode) {
+            zoomMode = mode;
+            const btnDay = document.getElementById('btnViewDay');
+            const btnWeek = document.getElementById('btnViewWeek');
+            if (mode === 'day') {
+                btnDay.className = 'px-3 py-1 rounded-lg bg-white text-indigo-700 shadow-sm transition';
+                btnWeek.className = 'px-3 py-1 rounded-lg text-slate-600 hover:text-slate-900 transition';
+            } else {
+                btnWeek.className = 'px-3 py-1 rounded-lg bg-white text-indigo-700 shadow-sm transition';
+                btnDay.className = 'px-3 py-1 rounded-lg text-slate-600 hover:text-slate-900 transition';
+            }
+            renderAll();
+        }
+
+        // 捲動時間軸定位今日
+        function scrollToToday(smooth = true) {
+            const viewport = document.getElementById('timelineViewport');
+            const todayLine = document.getElementById('todayLine');
+            if (!viewport || todayLine.classList.contains('hidden')) return;
+
+            const lineLeft = parseFloat(todayLine.style.left) || 0;
+            const targetScroll = Math.max(0, lineLeft - viewport.clientWidth / 2);
+            viewport.scrollTo({
+                left: targetScroll,
+                behavior: smooth ? 'smooth' : 'auto'
+            });
+        }
+
+        // ============================================================================
+        // 時間軸滑鼠拖拉水平捲動 (Drag-to-Scroll) 與 任務條拖拉調整排程
+        // ============================================================================
+        let isDraggingBar = false;
+
+        function setupTimelineDragToScroll() {
+            const viewport = document.getElementById('timelineViewport');
+            let isDown = false;
+            let startX = 0;
+            let scrollLeft = 0;
+
+            viewport.addEventListener('mousedown', (e) => {
+                // 若點擊在甘特圖任務條上，不觸發背景時間軸拖曳
+                if (e.target.closest('.gantt-bar')) return;
+                
+                isDown = true;
+                viewport.classList.add('is-dragging');
+                startX = e.pageX - viewport.offsetLeft;
+                scrollLeft = viewport.scrollLeft;
+            });
+
+            window.addEventListener('mouseup', () => {
+                if (isDown) {
+                    isDown = false;
+                    viewport.classList.remove('is-dragging');
+                }
+            });
+
+            viewport.addEventListener('mousemove', (e) => {
+                if (!isDown || isDraggingBar) return;
+                e.preventDefault();
+                const x = e.pageX - viewport.offsetLeft;
+                const walk = (x - startX) * 1.3; // 拖曳靈敏度
+                viewport.scrollLeft = scrollLeft - walk;
+            });
+        }
+
+        // 綁定甘特圖橫條拖移與左右縮放調整日期
+        function bindGanttBarInteractions(dayWidth) {
+            const bars = document.querySelectorAll('.gantt-bar');
+
+            bars.forEach(bar => {
+                bar.addEventListener('mousedown', (e) => {
+                    e.stopPropagation();
+                    hideGanttTooltip();
+
+                    const taskId = bar.getAttribute('data-task-id');
+                    const task = tasks.find(t => t.id === taskId);
+                    if (!task) return;
+
+                    const resizeDir = e.target.getAttribute('data-resize'); // 'left', 'right', 或 null (整體移動)
+                    const startX = e.clientX;
+                    const origLeft = parseFloat(bar.style.left);
+                    const origWidth = parseFloat(bar.style.width);
+                    let hasMoved = false;
+
+                    isDraggingBar = true;
+
+                    const onMouseMove = (moveEvt) => {
+                        const deltaX = moveEvt.clientX - startX;
+                        if (Math.abs(deltaX) > 3) hasMoved = true;
+
+                        if (resizeDir === 'right') {
+                            const newWidth = Math.max(dayWidth - 6, origWidth + deltaX);
+                            bar.style.width = `${newWidth}px`;
+                        } else if (resizeDir === 'left') {
+                            const maxDelta = origWidth - (dayWidth - 6);
+                            const clampedDelta = Math.min(deltaX, maxDelta);
+                            bar.style.left = `${origLeft + clampedDelta}px`;
+                            bar.style.width = `${origWidth - clampedDelta}px`;
+                        } else {
+                            // 整體移動
+                            bar.style.left = `${Math.max(0, origLeft + deltaX)}px`;
+                        }
+                    };
+
+                    const onMouseUp = (upEvt) => {
+                        window.removeEventListener('mousemove', onMouseMove);
+                        window.removeEventListener('mouseup', onMouseUp);
+                        isDraggingBar = false;
+
+                        if (!hasMoved) {
+                            // 視為單純點擊 -> 開啟編輯視窗
+                            openTaskModal(taskId);
+                            return;
+                        }
+
+                        // 計算移動了幾天
+                        const deltaX = upEvt.clientX - startX;
+                        const deltaDays = Math.round(deltaX / dayWidth);
+
+                        if (deltaDays !== 0) {
+                            const sDate = parseDateLocal(task.startDate);
+                            const eDate = parseDateLocal(task.endDate);
+
+                            if (resizeDir === 'right') {
+                                eDate.setDate(eDate.getDate() + deltaDays);
+                                if (eDate < sDate) eDate.setTime(sDate.getTime());
+                            } else if (resizeDir === 'left') {
+                                sDate.setDate(sDate.getDate() + deltaDays);
+                                if (sDate > eDate) sDate.setTime(eDate.getTime());
+                            } else {
+                                sDate.setDate(sDate.getDate() + deltaDays);
+                                eDate.setDate(eDate.getDate() + deltaDays);
+                            }
+
+                            task.startDate = formatDateYMD(sDate);
+                            task.endDate = formatDateYMD(eDate);
+                            saveTasksToStorage();
+                            populateMonthFilter();
+                            showToast(`已更新「${task.vendor}」排期至 ${task.startDate} ~ ${task.endDate}`);
+                        }
+                        renderAll();
+                    };
+
+                    window.addEventListener('mousemove', onMouseMove);
+                    window.addEventListener('mouseup', onMouseUp);
+                });
+            });
+        }
+
+        // Tooltip 顯示控制
+        function showGanttTooltip(e, taskId) {
+            if (isDraggingBar) return;
+            const task = tasks.find(t => t.id === taskId);
+            if (!task) return;
+
+            const tt = document.getElementById('ganttTooltip');
+            document.getElementById('ttVendor').textContent = task.vendor;
+            document.getElementById('ttTopic').textContent = task.topic;
+            document.getElementById('ttDates').textContent = `${task.startDate.slice(5)} ~ ${task.endDate.slice(5)}`;
+            document.getElementById('ttSessions').textContent = `${task.completedSessions} / ${task.totalSessions} 場`;
+            document.getElementById('ttTarget').textContent = formatCurrency(task.targetGMV);
+            document.getElementById('ttActual').textContent = formatCurrency(task.actualGMV);
+
+            tt.classList.remove('hidden');
+            const x = Math.min(window.innerWidth - 280, e.clientX + 14);
+            const y = Math.min(window.innerHeight - 160, e.clientY + 14);
+            tt.style.left = `${x}px`;
+            tt.style.top = `${y}px`;
+        }
+
+        function hideGanttTooltip() {
+            document.getElementById('ganttTooltip').classList.add('hidden');
+        }
+
+        // ============================================================================
+        // 3. 主管月報重點整理模組
+        // ============================================================================
+        function updateMonthlyReport(filteredTasks) {
+            const periodText = selectedMonth === 'ALL' 
+                ? '全部排程期間' 
+                : `${selectedMonth.split('-')[0]} 年 ${parseInt(selectedMonth.split('-')[1])} 月`;
+            document.getElementById('reportPeriodBadge').textContent = periodText;
+
+            // 1. TOP 3 業績貢獻廠商 (優先依實際業績排序，若相同則依預估業績)
+            const sortedByGMV = [...filteredTasks].sort((a, b) => {
+                if (b.actualGMV !== a.actualGMV) return b.actualGMV - a.actualGMV;
+                return b.targetGMV - a.targetGMV;
+            }).slice(0, 3);
+
+            const topListEl = document.getElementById('topVendorsList');
+            if (sortedByGMV.length === 0) {
+                topListEl.innerHTML = `<p class="text-xs text-slate-400">尚無專案數據</p>`;
+            } else {
+                const medals = ['bg-amber-500 text-white', 'bg-slate-400 text-white', 'bg-amber-700 text-white'];
+                topListEl.innerHTML = sortedByGMV.map((t, idx) => {
+                    const rate = t.targetGMV > 0 ? Math.round((t.actualGMV / t.targetGMV) * 100) : 0;
+                    return `
+                        <div class="bg-white p-2.5 rounded-xl border border-slate-200/80 flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="w-5 h-5 rounded-full ${medals[idx]} text-[11px] font-bold flex items-center justify-center shrink-0">${idx + 1}</span>
+                                <div class="min-w-0">
+                                    <div class="text-xs font-bold text-slate-800 truncate">${escapeHTML(t.vendor)}</div>
+                                    <div class="text-[11px] text-slate-500 truncate">${escapeHTML(t.topic)}</div>
+                                </div>
+                            </div>
+                            <div class="text-right shrink-0">
+                                <div class="text-xs font-bold text-indigo-600">${formatCurrency(t.actualGMV > 0 ? t.actualGMV : t.targetGMV)}</div>
+                                <div class="text-[10px] text-slate-400">${t.actualGMV > 0 ? `達成率 ${rate}%` : '預估目標'}</div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            // 2. 需關注 / 預警專案清單 (籌備中 或 已有開播但達成率低於 80%)
+            const attentionTasks = filteredTasks.filter(t => {
+                const rate = t.targetGMV > 0 ? (t.actualGMV / t.targetGMV) * 100 : 0;
+                return t.status === 'prep' || (t.completedSessions > 0 && rate < 80);
+            });
+
+            const attListEl = document.getElementById('attentionVendorsList');
+            if (attentionTasks.length === 0) {
+                attListEl.innerHTML = `<div class="text-emerald-700 bg-emerald-50 p-2.5 rounded-lg border border-emerald-200">✅ 目前所有排程專案進度與業績達成狀況均在正常軌道上！</div>`;
+            } else {
+                attListEl.innerHTML = attentionTasks.map(t => {
+                    const rate = t.targetGMV > 0 ? Math.round((t.actualGMV / t.targetGMV) * 100) : 0;
+                    const reason = t.status === 'prep' 
+                        ? `尚處於「籌備洽談中」（${t.startDate.slice(5)} 開跑），需追蹤確認定檔` 
+                        : `已播 ${t.completedSessions}/${t.totalSessions} 場，目前達成率僅 ${rate}%，需加強導流`;
+                    return `
+                        <div class="bg-white p-2.5 rounded-lg border border-rose-200/70 flex items-start justify-between gap-2">
+                            <div>
+                                <span class="font-bold text-slate-800">${escapeHTML(t.vendor)}</span>
+                                <span class="text-slate-400">(${escapeHTML(t.owner)})</span>
+                                <p class="text-rose-700 mt-0.5">${reason}</p>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+        }
+
+        // 一鍵自動生成月報分析草稿
+        function autoGenerateReportDraft() {
+            const filtered = getFilteredTasks();
+            const totalTarget = filtered.reduce((s, t) => s + Number(t.targetGMV || 0), 0);
+            const totalActual = filtered.reduce((s, t) => s + Number(t.actualGMV || 0), 0);
+            const totalSessions = filtered.reduce((s, t) => s + Number(t.totalSessions || 0), 0);
+            const completedSessions = filtered.reduce((s, t) => s + Number(t.completedSessions || 0), 0);
+            const rate = totalTarget > 0 ? ((totalActual / totalTarget) * 100).toFixed(1) : 0;
+            const avgGMV = completedSessions > 0 ? Math.round(totalActual / completedSessions) : 0;
+
+            const topProject = [...filtered].sort((a, b) => b.actualGMV - a.actualGMV)[0];
+            const prepProjects = filtered.filter(t => t.status === 'prep');
+            const laggingProjects = filtered.filter(t => t.completedSessions > 0 && t.targetGMV > 0 && (t.actualGMV / t.targetGMV) < 0.8);
+
+            let highlightsText = `1. 整體量化輸出：本期共規劃 ${filtered.length} 檔廠商專案（合計 ${totalSessions} 場），已完成 ${completedSessions} 場直播，累計輸出實際業績 ${formatCurrency(totalActual)}（目標達成率 ${rate}%），平均單場產值達 ${formatCurrency(avgGMV)}。\n`;
+            if (topProject && topProject.actualGMV > 0) {
+                const topRate = Math.round((topProject.actualGMV / topProject.targetGMV) * 100);
+                highlightsText += `2. 標竿亮點廠商：「${topProject.vendor}」（${topProject.topic}）表現最為亮眼，單檔輸出 ${formatCurrency(topProject.actualGMV)}（達成率 ${topRate}%），成為本期業績主力支柱。`;
+            }
+
+            let risksText = '';
+            if (laggingProjects.length > 0) {
+                const names = laggingProjects.map(t => `${t.vendor}（達成率 ${Math.round((t.actualGMV / t.targetGMV) * 100)}%）`).join('、');
+                risksText += `1. 業績進度落後專案：${names} 目前轉換低於預期，初步評估為直播間進場流量池不足與主推品毛利/贈品吸引力待強化。\n`;
+            } else {
+                risksText += `1. 已開播專案整體轉換穩定，無重大業績異常缺口。\n`;
+            }
+            if (prepProjects.length > 0) {
+                const prepNames = prepProjects.map(t => t.vendor).join('、');
+                risksText += `2. 檔期與備貨風險：「${prepNames}」目前仍處於籌備洽談階段，需密切控管樣品寄送與合約簽署時程，避免影響排期。`;
+            }
+
+            let nextStepsText = `1. 衝刺未播場次：針對已定檔之 ${totalSessions - completedSessions} 場待播專案，提前 3 天落實預熱短影音投放與社群導流。\n`;
+            nextStepsText += `2. 招商與品類優化：延續高客單與爆款品類成功經驗，下階段優先鎖定高毛利品牌爭取獨家專場機制，目標拉升整體場均 GMV 15% 以上。`;
+
+            document.getElementById('reportHighlights').value = highlightsText;
+            document.getElementById('reportRisks').value = risksText;
+            document.getElementById('reportNextSteps').value = nextStepsText;
+            saveReportNotes();
+            showToast('已根據當前甘特圖數據生成最新月報草稿！');
+        }
+
+        // 一鍵複製月報純文字
+        function copyReportToClipboard() {
+            const filtered = getFilteredTasks();
+            const totalTarget = filtered.reduce((s, t) => s + Number(t.targetGMV || 0), 0);
+            const totalActual = filtered.reduce((s, t) => s + Number(t.actualGMV || 0), 0);
+            const totalSessions = filtered.reduce((s, t) => s + Number(t.totalSessions || 0), 0);
+            const completedSessions = filtered.reduce((s, t) => s + Number(t.completedSessions || 0), 0);
+            const rate = totalTarget > 0 ? ((totalActual / totalTarget) * 100).toFixed(1) : 0;
+            const avgGMV = completedSessions > 0 ? Math.round(totalActual / completedSessions) : 0;
+
+            const periodLabel = document.getElementById('reportPeriodBadge').textContent;
+            const highlights = document.getElementById('reportHighlights').value;
+            const risks = document.getElementById('reportRisks').value;
+            const nextSteps = document.getElementById('reportNextSteps').value;
+
+            const sortedTop = [...filtered].sort((a, b) => b.actualGMV - a.actualGMV).slice(0, 3);
+            const topStr = sortedTop.map((t, i) => `  ${i + 1}. ${t.vendor}｜實績 ${formatCurrency(t.actualGMV)} / 目標 ${formatCurrency(t.targetGMV)} (${t.completedSessions}/${t.totalSessions}場)`).join('\n');
+
+            const reportText = 
+`【廠商直播專案執行月報呈報 - ${periodLabel}】
+━━━━━━━━━━━━━━━━━━━━
+📊 一、核心量化數據總覽
+• 總規劃專案數：${filtered.length} 檔（總計 ${totalSessions} 場次）
+• 已完播結案場次：${completedSessions} / ${totalSessions} 場 (${totalSessions > 0 ? Math.round((completedSessions/totalSessions)*100) : 0}%)
+• 預估目標業績 (Target GMV)：${formatCurrency(totalTarget)}
+• 實際輸出業績 (Actual GMV)：${formatCurrency(totalActual)} (達成率 ${rate}%)
+• 平均單場產值 (場均 GMV)：${formatCurrency(avgGMV)}
+
+🏆 二、業績貢獻 TOP 3 專案
+${topStr || '  尚無專案數據'}
+
+✨ 三、本月亮點與關鍵突破
+${highlights || '（未填寫）'}
+
+⚠️ 四、異常檢討與風險預警
+${risks || '（未填寫）'}
+
+🚀 五、下階段行動計畫 (Next Steps)
+${nextSteps || '（未填寫）'}
+━━━━━━━━━━━━━━━━━━━━`;
+
+            // 使用相容 iframe 的 textarea 複製方式
+            const tempTextarea = document.createElement('textarea');
+            tempTextarea.value = reportText;
+            document.body.appendChild(tempTextarea);
+            tempTextarea.select();
+            try {
+                document.execCommand('copy');
+                showToast('月報摘要已複製到剪貼簿，可直接貼上 Line / Email！');
+            } catch (err) {
+                showToast('複製失敗，請手動選取複製');
+            }
+            document.body.removeChild(tempTextarea);
+        }
+
+        // ============================================================================
+        // 新增 / 編輯 / 刪除專案 Modal 控制
+        // ============================================================================
+        function openTaskModal(taskId = null) {
+            const modal = document.getElementById('taskModal');
+            const title = document.getElementById('modalTitle');
+            const deleteBtn = document.getElementById('btnDeleteTask');
+
+            if (taskId) {
+                const task = tasks.find(t => t.id === taskId);
+                if (!task) return;
+                title.textContent = '編輯廠商直播專案';
+                document.getElementById('taskId').value = task.id;
+                document.getElementById('taskVendor').value = task.vendor;
+                document.getElementById('taskOwner').value = task.owner;
+                document.getElementById('taskTopic').value = task.topic;
+                document.getElementById('taskStartDate').value = task.startDate;
+                document.getElementById('taskEndDate').value = task.endDate;
+                document.getElementById('taskTotalSessions').value = task.totalSessions;
+                document.getElementById('taskCompletedSessions').value = task.completedSessions;
+                document.getElementById('taskTargetGMV').value = task.targetGMV;
+                document.getElementById('taskActualGMV').value = task.actualGMV;
+                document.getElementById('taskStatus').value = task.status;
+                deleteBtn.classList.remove('hidden');
+            } else {
+                title.textContent = '新增廠商直播專案';
+                document.getElementById('taskForm').reset();
+                document.getElementById('taskId').value = '';
+                
+                const today = new Date();
+                const end = new Date();
+                end.setDate(today.getDate() + 7);
+                document.getElementById('taskStartDate').value = formatDateYMD(today);
+                document.getElementById('taskEndDate').value = formatDateYMD(end);
+                document.getElementById('taskStatus').value = 'scheduled';
+                deleteBtn.classList.add('hidden');
+            }
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeTaskModal() {
+            const modal = document.getElementById('taskModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function handleSaveTask(e) {
+            e.preventDefault();
+            const id = document.getElementById('taskId').value;
+            const startDate = document.getElementById('taskStartDate').value;
+            let endDate = document.getElementById('taskEndDate').value;
+
+            if (endDate < startDate) {
+                endDate = startDate;
+            }
+
+            const taskData = {
+                id: id || 'task_' + Date.now(),
+                vendor: document.getElementById('taskVendor').value.trim(),
+                owner: document.getElementById('taskOwner').value.trim(),
+                topic: document.getElementById('taskTopic').value.trim(),
+                startDate,
+                endDate,
+                totalSessions: parseInt(document.getElementById('taskTotalSessions').value, 10) || 1,
+                completedSessions: parseInt(document.getElementById('taskCompletedSessions').value, 10) || 0,
+                targetGMV: parseFloat(document.getElementById('taskTargetGMV').value) || 0,
+                actualGMV: parseFloat(document.getElementById('taskActualGMV').value) || 0,
+                status: document.getElementById('taskStatus').value
+            };
+
+            if (id) {
+                const idx = tasks.findIndex(t => t.id === id);
+                if (idx !== -1) tasks[idx] = taskData;
+                showToast(`已更新「${taskData.vendor}」專案資料`);
+            } else {
+                tasks.push(taskData);
+                showToast(`已新增「${taskData.vendor}」直播專案`);
+            }
+
+            saveTasksToStorage();
+            populateMonthFilter();
+            renderAll();
+            closeTaskModal();
+        }
+
+        function deleteCurrentTask() {
+            const id = document.getElementById('taskId').value;
+            const task = tasks.find(t => t.id === id);
+            if (!task) return;
+
+            openConfirmModal(
+                '確認刪除專案',
+                `確定要刪除「${task.vendor} - ${task.topic}」嗎？此操作無法復原。`,
+                () => {
+                    tasks = tasks.filter(t => t.id !== id);
+                    saveTasksToStorage();
+                    populateMonthFilter();
+                    renderAll();
+                    closeTaskModal();
+                    showToast('已刪除該直播專案');
+                }
+            );
+        }
+
+        // ============================================================================
+        // 資料匯出 / 匯入 / 重置 與 工具函式
+        // ============================================================================
+        function toggleMoreMenu() {
+            document.getElementById('moreMenu').classList.toggle('hidden');
+        }
+
+        function exportJSON() {
+            const payload = {
+                exportedAt: new Date().toISOString(),
+                tasks,
+                reportNotes
+            };
+            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `廠商直播專案看板備份_${formatDateYMD(new Date())}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            toggleMoreMenu();
+            showToast('已下載 JSON 備份檔案');
+        }
+
+        function importJSON(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    if (Array.isArray(data.tasks)) {
+                        tasks = data.tasks;
+                        saveTasksToStorage();
+                    }
+                    if (data.reportNotes) {
+                        reportNotes = data.reportNotes;
+                        localStorage.setItem(STORAGE_KEY_NOTES, JSON.stringify(reportNotes));
+                        document.getElementById('reportHighlights').value = reportNotes.highlights || '';
+                        document.getElementById('reportRisks').value = reportNotes.risks || '';
+                        document.getElementById('reportNextSteps').value = reportNotes.nextSteps || '';
+                    }
+                    populateMonthFilter();
+                    renderAll();
+                    showToast('成功匯入專案與月報資料！');
+                } catch (err) {
+                    showToast('檔案格式錯誤，請確認為有效的 JSON 備份檔');
+                }
+            };
+            reader.readAsText(file);
+            event.target.value = '';
+            toggleMoreMenu();
+        }
+
+        function confirmResetData() {
+            toggleMoreMenu();
+            openConfirmModal(
+                '重置預設範例資料',
+                '這將會清除您目前修改的專案並恢復為系統內建的 7 筆廠商直播範例資料，確定要執行嗎？',
+                () => {
+                    localStorage.removeItem(STORAGE_KEY_TASKS);
+                    localStorage.removeItem(STORAGE_KEY_NOTES);
+                    selectedMonth = 'ALL';
+                    loadDataFromStorage();
+                    populateMonthFilter();
+                    renderAll();
+                    scrollToToday();
+                    showToast('已重置為預設範例資料');
+                }
+            );
+        }
+
+        // 自訂確認框控制
+        function openConfirmModal(title, message, onConfirm) {
+            document.getElementById('confirmTitle').textContent = title;
+            document.getElementById('confirmMessage').textContent = message;
+            const modal = document.getElementById('confirmModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+
+            const actionBtn = document.getElementById('confirmActionBtn');
+            actionBtn.onclick = () => {
+                closeConfirmModal();
+                onConfirm();
+            };
+        }
+
+        function closeConfirmModal() {
+            const modal = document.getElementById('confirmModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        // Toast 提示
+        let toastTimer = null;
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toastMsg').textContent = msg;
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3000);
+        }
+
+        // 日期與字串輔助函式
+        function parseDateLocal(ymd) {
+            const [y, m, d] = ymd.split('-').map(Number);
+            return new Date(y, m - 1, d);
+        }
+
+        function formatDateYMD(dateObj) {
+            const y = dateObj.getFullYear();
+            const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+            const d = String(dateObj.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function escapeHTML(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        // 啟動應用程式
+        window.addEventListener('DOMContentLoaded', initApp);
+    </script>
+</body>
+</html>
